@@ -62,33 +62,61 @@ The code is modular (split into different files) to make it easy to manage.
 
 ---
 
-## 🚀 How to Start (Installation Guide)
-
-Follow these steps to run the project on your local machine.
+## Installation and Setup Guide
 
 ### Prerequisites
-1.  Install **Python** (version 3.8 or higher).
-2.  Have a **Google Firebase Project** set up.
 
-### Step 1: Clone the Repository
+Before proceeding, ensure your system meets the following requirements:
+
+- **Python** 3.8 or higher installed on your machine.
+- A **Google Firebase Project** with Firestore and Authentication enabled.
+- A stable internet connection for installing dependencies.
+
+### 1. Clone the Repository
+
 ```bash
 git clone https://github.com/rahulchaudhari31/Smart-Result-Analysis-System-.git
 cd Smart-Result-Analysis-System-
 ```
 
-### Step 2: Install Dependencies
-Create a `requirements.txt` file (if not present) and install the libraries:
+### 2. Create a Virtual Environment (Recommended)
+
+Isolate project dependencies to avoid conflicts with other Python projects.
+
+```bash
+python -m venv venv
+```
+
+Activate the virtual environment:
+
+- **Windows:**
+  ```bash
+  venv\Scripts\activate
+  ```
+- **macOS / Linux:**
+  ```bash
+  source venv/bin/activate
+  ```
+
+### 3. Install Dependencies
+
+Install all required Python libraries listed in `requirements.txt`:
 
 ```bash
 pip install -r requirements.txt
 ```
-*(If `requirements.txt` is missing, run: `pip install streamlit pandas PyPDF2 plotly requests scikit-learn xlsxwriter`)*
 
-### Step 3: Configure Firebase Keys
-**Important:** For security, the API keys are not included in the GitHub repo. You must create a configuration file.
+> If `requirements.txt` is missing, manually install the core packages:
+> ```bash
+> pip install streamlit pandas PyPDF2 plotly requests scikit-learn xlsxwriter
+> ```
 
-1.  Create a new file named `firebase_config.py` in the root folder.
-2.  Paste your Firebase credentials into it:
+### 4. Configure Firebase Credentials
+
+The application requires Firebase credentials to authenticate users and interact with Firestore. These values are **not** committed to version control for security reasons.
+
+1. Create a new file named **`firebase_config.py`** in the root project directory.
+2. Add your Firebase Web App configuration in the following format:
 
 ```python
 # firebase_config.py
@@ -103,10 +131,17 @@ FIREBASE_CONFIG = {
 }
 ```
 
-### Step 4: Run the App
+> To get these values, go to the **Firebase Console** → Project Settings → General → Your Apps → Web App → Config.
+
+### 5. Run the Application
+
+Start the Streamlit development server:
+
 ```bash
 streamlit run app.py
 ```
+
+The application will open in your default web browser at `http://localhost:8501`.
 
 ---
 
