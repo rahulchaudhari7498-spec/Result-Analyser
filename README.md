@@ -72,8 +72,8 @@ Follow these steps to run the project on your local machine.
 
 ### Step 1: Clone the Repository
 ```bash
-git clone https://github.com/AaradhyaproK/result_analysis.git
-cd result_analysis
+git clone https://github.com/rahulchaudhari31/Smart-Result-Analysis-System-.git
+cd Smart-Result-Analysis-System-
 ```
 
 ### Step 2: Install Dependencies
