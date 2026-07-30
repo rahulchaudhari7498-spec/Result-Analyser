@@ -39,7 +39,7 @@ def main():
    # Footer
    st.markdown("""
    <div class="footer">
-       <p>Developed by <span style="color: #818cf8; font-weight: 600;">Sakshi.V,Rahul.C,Sakshi.W</span> &nbsp;|&nbsp; Student Result Analyzer Pro</p>
+       <p>Developed by <span style="color: #818cf8; font-weight: 600;">Sakshi, Rahul, Sakshi</span> &nbsp;|&nbsp; Smart Result Analysis System</p>
    </div>
    """, unsafe_allow_html=True)
 

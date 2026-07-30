@@ -1,5 +1,5 @@
-Mathematical Model: Student Result Analyzer Pro
-===============================================
+Mathematical Model: Smart Result Analysis System
+================================================
 
 1. System Entities & Sets
 -------------------------

@@ -54,7 +54,7 @@ def render_student_profile(student_history, analyzer):
                 <div style="display: flex; align-items: center; gap: 15px;">
                     <div class="metric-icon" style="background: rgba(129, 140, 248, 0.2); color: #818cf8;"><i class="fas fa-crystal-ball"></i></div>
                     <div>
-                        <div class="metric-label">AI Prediction (Next SGPA)</div>
+                        <div class="metric-label">SGPA Projection</div>
                         <div class="metric-value">{predicted_sgpa}</div>
                         <div style="font-size: 0.8rem; color: #94a3b8; margin-top: 5px;">Based on performance trend</div>
                     </div>
@@ -265,8 +265,18 @@ def render_failed_analysis(analyzer, key_prefix="fail"):
     if not failed:
         st.success("🎉 All students passed!")
         return
-    df = pd.DataFrame(failed)
-    display_cols = ['Seat No', 'Name', 'SGPA_Raw', 'Passed Subjects']
+
+    # Process failed subjects for each student to display names
+    failed_report = []
+    for s in failed:
+        failed_subs = [sub.get('Course Name', 'Unknown') for sub in s.get('Subjects', []) 
+                       if sub.get('Grade') in ['F', 'FF', 'AB', 'IC', 'ABS']]
+        s_copy = s.copy()
+        s_copy['Failed Subjects'] = ", ".join(failed_subs) if failed_subs else "N/A"
+        failed_report.append(s_copy)
+
+    df = pd.DataFrame(failed_report)
+    display_cols = ['Seat No', 'Name', 'SGPA_Raw', 'Passed Subjects', 'Failed Subjects']
     st.dataframe(df[display_cols], use_container_width=True)
 
     # EXPORT
@@ -410,10 +420,15 @@ def render_subject_summary(analyzer, key_prefix="sub"):
         st.markdown(f"#### 🏆 Top Performers in {selected_subject}")
         
         subject_students = []
+        failed_subject_students = []
         for s in analyzer.students_data:
             for sub in s.get('Subjects', []):
                 if sub.get('Course Name') == selected_subject:
-                    subject_students.append({'Seat No': s.get('Seat No'), 'Name': s.get('Name'), 'Grade': sub.get('Grade'), 'PRN': s.get('PRN'), 'SGPA': s.get('SGPA', 0)})
+                    grade = sub.get('Grade')
+                    student_info = {'Seat No': s.get('Seat No'), 'Name': s.get('Name'), 'Grade': grade, 'PRN': s.get('PRN'), 'SGPA': s.get('SGPA', 0)}
+                    subject_students.append(student_info)
+                    if grade in ['F', 'FF', 'AB', 'IC', 'ABS']:
+                        failed_subject_students.append(student_info)
         
         if subject_students:
             df_sub_students = pd.DataFrame(subject_students)
@@ -434,6 +449,23 @@ def render_subject_summary(analyzer, key_prefix="sub"):
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 key=f"{key_prefix}_dl_sub_toppers"
             )
+
+        # Failed Students List Table
+        st.markdown(f"#### ❌ Students who failed in {selected_subject}")
+        if failed_subject_students:
+            df_failed_sub = pd.DataFrame(failed_subject_students)
+            st.dataframe(df_failed_sub, use_container_width=True)
+            
+            excel_data_failed = convert_df_to_excel(df_failed_sub)
+            st.download_button(
+                label=f"📥 Download {selected_subject} Failed List",
+                data=excel_data_failed,
+                file_name=f"{selected_subject}_Failed_Students.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                key=f"{key_prefix}_dl_sub_failed"
+            )
+        else:
+            st.success(f"No students failed in {selected_subject}! 🎉")
 
 def render_detailed_data(analyzer, key_prefix="detailed"):
     st.markdown("### <i class='fas fa-list'></i> Complete Student Registry", unsafe_allow_html=True)
@@ -621,3 +653,551 @@ def render_advanced_analytics(analyzer, key_prefix="adv"):
             )
             fig_heat.update_layout(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)")
             st.plotly_chart(fig_heat, use_container_width=True)
+
+def render_bi_dashboard(analyzer, key_prefix="bi"):
+    from collections import Counter
+    # Apply local light style overrides for BI Dashboard only
+    st.markdown("""
+    <style>
+        .bi-container {
+            background-color: #f0f8ff !important;
+            padding: 20px;
+            border-radius: 16px;
+        }
+        .bi-title-container {
+            background-color: #e6f2ff;
+            border: 2px solid #b3d7ff;
+            border-radius: 12px;
+            padding: 15px;
+            margin-bottom: 25px;
+            text-align: center;
+        }
+        .bi-title-text {
+            color: #0b3c5d !important;
+            font-size: 2rem !important;
+            font-weight: 800 !important;
+            margin: 0 !important;
+        }
+        .bi-tile {
+            background-color: #ffffff !important;
+            border: 1px solid #dcdcdc !important;
+            border-radius: 8px !important;
+            padding: 15px !important;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05) !important;
+            margin-bottom: 20px;
+        }
+        .bi-tile-title {
+            color: #333333 !important;
+            font-size: 1rem !important;
+            font-weight: 700 !important;
+            margin-bottom: 12px !important;
+            text-align: center;
+            border-bottom: 1px solid #eee;
+            padding-bottom: 5px;
+        }
+        .bi-kpi-card {
+            background-color: #ffffff;
+            border: 1px solid #dcdcdc;
+            border-radius: 8px;
+            padding: 15px;
+            text-align: center;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+            margin-bottom: 15px;
+        }
+        .bi-kpi-value {
+            color: #0b3c5d;
+            font-size: 2.8rem;
+            font-weight: 800;
+            line-height: 1.1;
+        }
+        .bi-kpi-label {
+            color: #666666;
+            font-size: 0.8rem;
+            font-weight: 600;
+            text-transform: uppercase;
+        }
+        .bi-student-badge {
+            background-color: #e6f2ff;
+            border-left: 4px solid #0056b3;
+            padding: 12px;
+            border-radius: 4px;
+            margin-top: 10px;
+        }
+    </style>
+    """, unsafe_allow_html=True)
+
+    st.markdown('<div class="bi-title-container"><h2 class="bi-title-text">Smart Result Analysis with Interactive Dashboard System</h2></div>', unsafe_allow_html=True)
+
+    # Calculate Data
+    total_students = len(analyzer.students_data)
+    summary = analyzer.get_result_summary()
+    passed = summary.get('passed_students', 0)
+    failed = summary.get('failed_students', 0)
+
+    # 1. Row 1: Credits Histogram | KPI + Sparkline | PRN Filter
+    r1_col1, r1_col2, r1_col3 = st.columns([4, 3, 3])
+
+    with r1_col1:
+        st.markdown('<div class="bi-tile">', unsafe_allow_html=True)
+        st.markdown('<div class="bi-tile-title">Credits of Student</div>', unsafe_allow_html=True)
+        credits_list = [s.get('Credits', 0) for s in analyzer.students_data]
+        if credits_list:
+            credits_counts = Counter(credits_list)
+            df_credits = pd.DataFrame(list(credits_counts.items()), columns=['Credits', 'Count']).sort_values('Credits')
+            fig_credits = px.bar(df_credits, x='Credits', y='Count', text='Count', template="plotly_white")
+            fig_credits.update_layout(
+                plot_bgcolor='rgba(0,0,0,0)',
+                paper_bgcolor='rgba(0,0,0,0)',
+                margin=dict(l=10, r=10, t=10, b=10),
+                height=220,
+                xaxis=dict(title="Credits", showgrid=True, gridcolor='#f1f5f9'),
+                yaxis=dict(title="No. of Name", showgrid=True, gridcolor='#f1f5f9')
+            )
+            fig_credits.update_traces(marker_color='#0b3c5d', textposition='outside')
+            st.plotly_chart(fig_credits, use_container_width=True, config={'displayModeBar': False})
+        else:
+            st.info("No credit data.")
+        st.markdown('</div>', unsafe_allow_html=True)
+
+    with r1_col2:
+        st.markdown(f"""
+        <div class="bi-kpi-card">
+            <div class="bi-kpi-value">{total_students}</div>
+            <div class="bi-kpi-label">No. of student</div>
+        </div>
+        """, unsafe_allow_html=True)
+        
+        st.markdown('<div class="bi-tile" style="padding: 10px !important;">', unsafe_allow_html=True)
+        st.markdown('<div class="bi-tile-title" style="margin-bottom: 5px !important;">Student Count by Passed Subjects</div>', unsafe_allow_html=True)
+        passed_subs = [s.get('Passed Subjects', 0) for s in analyzer.students_data]
+        if passed_subs:
+            passed_counts = Counter(passed_subs)
+            df_passed = pd.DataFrame(list(passed_counts.items()), columns=['Passed Subjects', 'Count']).sort_values('Passed Subjects')
+            fig_passed = px.line(df_passed, x='Passed Subjects', y='Count', markers=True, template="plotly_white")
+            fig_passed.update_layout(
+                plot_bgcolor='rgba(0,0,0,0)',
+                paper_bgcolor='rgba(0,0,0,0)',
+                margin=dict(l=10, r=10, t=5, b=5),
+                height=110,
+                xaxis=dict(showgrid=False, title=None),
+                yaxis=dict(showgrid=False, visible=False)
+            )
+            fig_passed.update_traces(line_color='#0b3c5d', marker=dict(size=6, color='#0056b3'))
+            st.plotly_chart(fig_passed, use_container_width=True, config={'displayModeBar': False})
+        st.markdown('</div>', unsafe_allow_html=True)
+
+    with r1_col3:
+        st.markdown('<div class="bi-tile">', unsafe_allow_html=True)
+        st.markdown('<div class="bi-tile-title">PRN & Seat No Filter</div>', unsafe_allow_html=True)
+        prns = ["All"] + sorted([s.get('PRN', 'N/A') for s in analyzer.students_data if s.get('PRN') != 'Unknown'])
+        selected_prn = st.selectbox("PRN", prns, key=f"{key_prefix}_bi_prn")
+        seat_input = st.text_input("Enter Seat No", key=f"{key_prefix}_bi_seat", placeholder="e.g. S190230001")
+        
+        selected_student = None
+        if selected_prn != "All":
+            selected_student = next((s for s in analyzer.students_data if s.get('PRN') == selected_prn), None)
+        elif seat_input:
+            selected_student = next((s for s in analyzer.students_data if s.get('Seat No', '').lower() == seat_input.strip().lower()), None)
+            
+        if selected_student:
+            st.markdown(f"""
+            <div class="bi-student-badge">
+                <strong style="color: #0b3c5d; font-size: 0.9rem;">{selected_student.get('Name')}</strong><br>
+                <span style="font-size: 0.8rem; color: #555;">
+                    SGPA: <b>{selected_student.get('SGPA')}</b><br>
+                    Status: <b>{selected_student.get('Result Status')}</b><br>
+                    Credits: <b>{selected_student.get('Credits')}</b>
+                </span>
+            </div>
+            """, unsafe_allow_html=True)
+        else:
+            st.markdown('<div style="height:70px; display:flex; align-items:center; justify-content:center; color:#999; font-size:0.8rem;">Select student to filter</div>', unsafe_allow_html=True)
+        st.markdown('</div>', unsafe_allow_html=True)
+
+    # 2. Row 2: Result Status Donut | Top 5 SGPA Pie
+    r2_col1, r2_col2 = st.columns(2)
+
+    with r2_col1:
+        st.markdown('<div class="bi-tile">', unsafe_allow_html=True)
+        st.markdown('<div class="bi-tile-title">Result Status</div>', unsafe_allow_html=True)
+        df_status = pd.DataFrame({
+            'Status': ['Pass', 'Fail'],
+            'Count': [passed, failed]
+        })
+        fig_status = px.pie(
+            df_status, names='Status', values='Count', hole=0.6,
+            color='Status', color_discrete_map={'Pass': '#0056b3', 'Fail': '#99ccff'},
+            template="plotly_white"
+        )
+        fig_status.update_layout(
+            plot_bgcolor='rgba(0,0,0,0)',
+            paper_bgcolor='rgba(0,0,0,0)',
+            margin=dict(l=10, r=10, t=10, b=10),
+            height=250,
+            legend=dict(orientation="h", yanchor="bottom", y=-0.1, xanchor="center", x=0.5)
+        )
+        st.plotly_chart(fig_status, use_container_width=True, config={'displayModeBar': False})
+        st.markdown('</div>', unsafe_allow_html=True)
+
+    with r2_col2:
+        st.markdown('<div class="bi-tile">', unsafe_allow_html=True)
+        st.markdown('<div class="bi-tile-title">Top 5 SGPA of Student</div>', unsafe_allow_html=True)
+        top_students = analyzer.get_top_students(5)
+        if top_students:
+            df_top5 = pd.DataFrame([
+                {'Name': s.get('Name', 'Unknown'), 'SGPA': s.get('SGPA', 0)}
+                for s in top_students
+            ])
+            fig_top5 = px.pie(df_top5, names='Name', values='SGPA', hole=0.4, template="plotly_white")
+            fig_top5.update_layout(
+                plot_bgcolor='rgba(0,0,0,0)',
+                paper_bgcolor='rgba(0,0,0,0)',
+                margin=dict(l=10, r=10, t=10, b=10),
+                height=250,
+                legend=dict(orientation="h", yanchor="bottom", y=-0.15, xanchor="center", x=0.5)
+            )
+            st.plotly_chart(fig_top5, use_container_width=True, config={'displayModeBar': False})
+        else:
+            st.info("No SGPA data.")
+        st.markdown('</div>', unsafe_allow_html=True)
+
+    # 3. Row 3: SGPA-wise Student Count | Top Three Name Line
+    r3_col1, r3_col2 = st.columns(2)
+
+    with r3_col1:
+        st.markdown('<div class="bi-tile">', unsafe_allow_html=True)
+        st.markdown('<div class="bi-tile-title">SGPA-wise Student Count</div>', unsafe_allow_html=True)
+        valid_sgpas = [s.get('SGPA', 0) for s in analyzer.students_data if s.get('Has Valid SGPA')]
+        if valid_sgpas:
+            fig_sgpa_dist = px.histogram(x=valid_sgpas, nbins=15, template="plotly_white")
+            fig_sgpa_dist.update_layout(
+                plot_bgcolor='rgba(0,0,0,0)',
+                paper_bgcolor='rgba(0,0,0,0)',
+                margin=dict(l=10, r=10, t=10, b=10),
+                height=250,
+                xaxis=dict(title="SGPA", showgrid=True, gridcolor='#f1f5f9'),
+                yaxis=dict(title="Count of Student", showgrid=True, gridcolor='#f1f5f9')
+            )
+            fig_sgpa_dist.update_traces(marker_color='#0b3c5d')
+            st.plotly_chart(fig_sgpa_dist, use_container_width=True, config={'displayModeBar': False})
+        else:
+            st.info("No valid SGPA data.")
+        st.markdown('</div>', unsafe_allow_html=True)
+
+    with r3_col2:
+        st.markdown('<div class="bi-tile">', unsafe_allow_html=True)
+        st.markdown('<div class="bi-tile-title">Top Three Name of Student</div>', unsafe_allow_html=True)
+        top_3 = analyzer.get_top_students(3)
+        if top_3:
+            df_top3 = pd.DataFrame([
+                {'Name': s.get('Name', 'Unknown'), 'SGPA': s.get('SGPA', 0)}
+                for s in top_3
+            ])
+            fig_top3 = px.line(df_top3, x='Name', y='SGPA', markers=True, template="plotly_white")
+            min_sg = df_top3['SGPA'].min() - 0.1
+            max_sg = df_top3['SGPA'].max() + 0.1
+            fig_top3.update_layout(
+                plot_bgcolor='rgba(0,0,0,0)',
+                paper_bgcolor='rgba(0,0,0,0)',
+                margin=dict(l=10, r=10, t=10, b=10),
+                height=250,
+                xaxis=dict(showgrid=True, gridcolor='#f1f5f9'),
+                yaxis=dict(title="SGPA", showgrid=True, gridcolor='#f1f5f9', range=[min_sg, max_sg])
+            )
+            fig_top3.update_traces(line_color='#0b3c5d', marker=dict(size=8, color='#0056b3'))
+            st.plotly_chart(fig_top3, use_container_width=True, config={'displayModeBar': False})
+        else:
+            st.info("No SGPA data.")
+        st.markdown('</div>', unsafe_allow_html=True)
+
+def render_best_ui(analyzer, key_prefix="best"):
+    # Custom premium glassmorphic styling
+    st.markdown("""
+    <style>
+        .best-container {
+            margin-top: 10px;
+        }
+        .best-hero {
+            background: linear-gradient(135deg, rgba(99, 102, 241, 0.15) 0%, rgba(168, 85, 247, 0.15) 100%);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 24px;
+            padding: 30px;
+            text-align: center;
+            margin-bottom: 30px;
+            box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.37);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+        }
+        .best-hero h1 {
+            background: linear-gradient(90deg, #818cf8 0%, #c084fc 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            font-size: 2.2rem !important;
+            font-weight: 800 !important;
+            margin-bottom: 10px !important;
+        }
+        .best-hero p {
+            color: #94a3b8 !important;
+            font-size: 1rem;
+            margin: 0;
+        }
+        .best-card {
+            background: rgba(30, 41, 59, 0.4);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 20px;
+            padding: 24px;
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.2);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            margin-bottom: 24px;
+            height: 100%;
+        }
+        .best-card-title {
+            color: #f8fafc !important;
+            font-size: 1.1rem !important;
+            font-weight: 700 !important;
+            margin-bottom: 20px !important;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .best-card-title i {
+            color: #818cf8;
+        }
+        /* Podium Leaderboard Styling */
+        .podium-container {
+            display: flex;
+            align-items: flex-end;
+            justify-content: center;
+            gap: 15px;
+            padding: 20px 0;
+            margin-top: 15px;
+        }
+        .podium-step {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            flex: 1;
+            border-radius: 12px 12px 0 0;
+            padding: 15px 10px;
+            text-align: center;
+        }
+        .podium-1 {
+            background: linear-gradient(180deg, rgba(251, 191, 36, 0.2) 0%, rgba(251, 191, 36, 0.05) 100%);
+            border: 1.5px solid #fbbf24;
+            height: 160px;
+            order: 2;
+        }
+        .podium-2 {
+            background: linear-gradient(180deg, rgba(226, 232, 240, 0.2) 0%, rgba(226, 232, 240, 0.05) 100%);
+            border: 1.5px solid #e2e8f0;
+            height: 130px;
+            order: 1;
+        }
+        .podium-3 {
+            background: linear-gradient(180deg, rgba(245, 158, 11, 0.15) 0%, rgba(245, 158, 11, 0.05) 100%);
+            border: 1.5px solid #f59e0b;
+            height: 105px;
+            order: 3;
+        }
+        .podium-badge {
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 800;
+            margin-bottom: 8px;
+            font-size: 0.9rem;
+        }
+        .badge-1 { background: #fbbf24; color: #000; box-shadow: 0 0 15px rgba(251, 191, 36, 0.4); }
+        .badge-2 { background: #cbd5e1; color: #000; }
+        .badge-3 { background: #d97706; color: #fff; }
+        
+        .podium-name {
+            font-weight: 700;
+            color: #f8fafc;
+            font-size: 0.85rem;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            width: 100%;
+        }
+        .podium-val {
+            font-weight: 800;
+            color: #818cf8;
+            font-size: 1.2rem;
+            margin-top: 4px;
+        }
+        /* Custom Progress Bars */
+        .progress-bar-container {
+            margin-bottom: 12px;
+        }
+        .progress-bar-label {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.8rem;
+            color: #cbd5e1;
+            margin-bottom: 4px;
+        }
+        .progress-bar-bg {
+            background-color: rgba(255,255,255,0.05);
+            border-radius: 6px;
+            height: 8px;
+            width: 100%;
+            overflow: hidden;
+        }
+        .progress-bar-fill {
+            height: 100%;
+            border-radius: 6px;
+            background: linear-gradient(90deg, #6366f1, #a855f7);
+        }
+        .insight-highlight {
+            padding: 10px 14px;
+            background: rgba(255, 255, 255, 0.02);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            border-radius: 10px;
+            margin-bottom: 10px;
+            font-size: 0.85rem;
+            color: #cbd5e1;
+        }
+    </style>
+    """, unsafe_allow_html=True)
+
+    st.markdown('<div class="best-hero"><h1>✨ Student Result Analytics</h1><p>Experience state-of-the-art interactive result intelligence and insights</p></div>', unsafe_allow_html=True)
+
+    # 1. Row 1: Premium KPIs
+    summary = analyzer.get_result_summary()
+    total_students = summary.get('total_students', 0)
+    pass_pct = summary.get('pass_percentage', 0.0)
+    avg_sgpa = summary.get('average_sgpa', 0.0)
+    top_students = analyzer.get_top_students(1)
+    top_sgpa = top_students[0]['SGPA'] if top_students else 0.0
+
+    kpi_col1, kpi_col2, kpi_col3, kpi_col4 = st.columns(4)
+    with kpi_col1:
+        st.markdown(f"""
+        <div class="metric-box" style="border-radius: 20px; border-color: rgba(99, 102, 241, 0.3); background: rgba(99, 102, 241, 0.04);">
+            <div class="metric-icon" style="background: rgba(99, 102, 241, 0.2); color: #818cf8;"><i class="fas fa-users"></i></div>
+            <div class="metric-label">Total Enrollment</div>
+            <div class="metric-value">{total_students}</div>
+        </div>
+        """, unsafe_allow_html=True)
+    with kpi_col2:
+        st.markdown(f"""
+        <div class="metric-box" style="border-radius: 20px; border-color: rgba(34, 197, 94, 0.3); background: rgba(34, 197, 94, 0.04);">
+            <div class="metric-icon" style="background: rgba(34, 197, 94, 0.2); color: #22c55e;"><i class="fas fa-check-circle"></i></div>
+            <div class="metric-label">Pass Percentage</div>
+            <div class="metric-value">{pass_pct}%</div>
+        </div>
+        """, unsafe_allow_html=True)
+    with kpi_col3:
+        st.markdown(f"""
+        <div class="metric-box" style="border-radius: 20px; border-color: rgba(251, 191, 36, 0.3); background: rgba(251, 191, 36, 0.04);">
+            <div class="metric-icon" style="background: rgba(251, 191, 36, 0.2); color: #fbbf24;"><i class="fas fa-chart-line"></i></div>
+            <div class="metric-label">Class Average</div>
+            <div class="metric-value">{avg_sgpa}</div>
+        </div>
+        """, unsafe_allow_html=True)
+    with kpi_col4:
+        st.markdown(f"""
+        <div class="metric-box" style="border-radius: 20px; border-color: rgba(168, 85, 247, 0.3); background: rgba(168, 85, 247, 0.04);">
+            <div class="metric-icon" style="background: rgba(168, 85, 247, 0.2); color: #c084fc;"><i class="fas fa-crown"></i></div>
+            <div class="metric-label">Top SGPA</div>
+            <div class="metric-value">{top_sgpa}</div>
+        </div>
+        """, unsafe_allow_html=True)
+
+    st.markdown("<br>", unsafe_allow_html=True)
+
+    # 2. Row 2: Interactive Podium & Smart Insights
+    r2_col1, r2_col2 = st.columns([6, 4])
+
+    with r2_col1:
+        st.markdown('<div class="best-card">', unsafe_allow_html=True)
+        st.markdown('<div class="best-card-title"><i class="fas fa-trophy"></i> Academic Podium Leaders</div>', unsafe_allow_html=True)
+        
+        top_3 = analyzer.get_top_students(3)
+        if len(top_3) >= 3:
+            s1, s2, s3 = top_3[0], top_3[1], top_3[2]
+            st.markdown(f"""
+            <div class="podium-container">
+                <div class="podium-step podium-2">
+                    <div class="podium-badge badge-2">2</div>
+                    <div class="podium-name" title="{s2.get('Name')}">{s2.get('Name')}</div>
+                    <div class="podium-val">{s2.get('SGPA')}</div>
+                </div>
+                <div class="podium-step podium-1">
+                    <div class="podium-badge badge-1">1</div>
+                    <div class="podium-name" title="{s1.get('Name')}">{s1.get('Name')}</div>
+                    <div class="podium-val">{s1.get('SGPA')}</div>
+                </div>
+                <div class="podium-step podium-3">
+                    <div class="podium-badge badge-3">3</div>
+                    <div class="podium-name" title="{s3.get('Name')}">{s3.get('Name')}</div>
+                    <div class="podium-val">{s3.get('SGPA')}</div>
+                </div>
+            </div>
+            """, unsafe_allow_html=True)
+        elif len(top_3) > 0:
+            for idx, stud in enumerate(top_3, 1):
+                st.markdown(f"🏆 Rank {idx}: **{stud.get('Name')}** (SGPA: {stud.get('SGPA')})")
+        else:
+            st.info("No leaderboard data.")
+        st.markdown('</div>', unsafe_allow_html=True)
+
+    with r2_col2:
+        st.markdown('<div class="best-card">', unsafe_allow_html=True)
+        st.markdown('<div class="best-card-title"><i class="fas fa-brain"></i> Intelligent Highlights</div>', unsafe_allow_html=True)
+        
+        insights = []
+        if total_students > 0:
+            insights.append(f"🟢 **Robust Success:** **{pass_pct}%** of students cleared this examination successfully.")
+            
+            subject_summary = analyzer.get_subject_grade_summary()
+            if subject_summary:
+                toughest = max(subject_summary, key=lambda x: x.get('Failure Rate (%)', 0))
+                if toughest.get('Failure Rate (%)', 0) > 0:
+                    insights.append(f"⚠️ **Toughest Subject:** `{toughest.get('Course Name')}` had the highest failure rate of **{toughest.get('Failure Rate (%)')}%**.")
+                
+                easiest = min(subject_summary, key=lambda x: x.get('Failure Rate (%)', 100))
+                insights.append(f"🌟 **Strong Performance:** `{easiest.get('Course Name')}` saw outstanding outcomes with a **{100 - easiest.get('Failure Rate (%)'):.1f}%** pass rate.")
+                
+            if avg_sgpa >= 8.5:
+                insights.append("🔥 **Excellent Batch:** The class average SGPA is exceptional, showcasing highly capable students.")
+            elif avg_sgpa >= 7.0:
+                insights.append("📈 **Healthy Average:** The cohort exhibits standard college performance curves.")
+            else:
+                insights.append("📉 **Underperforming:** Average score is below 7.0. Recommend extra tutoring sessions.")
+
+        for ins in insights:
+            st.markdown(f'<div class="insight-highlight">{ins}</div>', unsafe_allow_html=True)
+            
+        st.markdown('</div>', unsafe_allow_html=True)
+
+    # 3. Row 3: Subject Performance Grid
+    st.markdown('<div class="best-card">', unsafe_allow_html=True)
+    st.markdown('<div class="best-card-title"><i class="fas fa-book-open"></i> Curriculum Performance Radar</div>', unsafe_allow_html=True)
+    
+    subject_summary = analyzer.get_subject_grade_summary()
+    if subject_summary:
+        for sub in subject_summary[:6]:
+            course_name = sub.get('Course Name', 'Unknown')
+            fail_rate = sub.get('Failure Rate (%)', 0)
+            pass_rate = round(100 - fail_rate, 1)
+            
+            st.markdown(f"""
+            <div class="progress-bar-container">
+                <div class="progress-bar-label">
+                    <span>{course_name}</span>
+                    <strong>{pass_rate}% Pass Rate</strong>
+                </div>
+                <div class="progress-bar-bg">
+                    <div class="progress-bar-fill" style="width: {pass_rate}%;"></div>
+                </div>
+            </div>
+            """, unsafe_allow_html=True)
+    else:
+        st.info("No subject data to display.")
+    st.markdown('</div>', unsafe_allow_html=True)
